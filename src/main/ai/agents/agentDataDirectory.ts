@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises'
+import { open, readdir, unlink } from 'node:fs/promises'
 import path from 'node:path'
 
 import { ensureDir, isPathInside, lstat, mkdir, realpath, removeDir } from '@main/utils/file'
@@ -199,6 +199,24 @@ export async function assertAgentDataDirectory(agentsDataRoot: string, agentId: 
   return agentDataPath
 }
 
+// Remove symlinks/junctions before recursive deletion so overlay links never descend into user homes.
+async function unlinkNestedSymlinks(dirPath: string): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(dirPath)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  for (const name of entries) {
+    const entryPath = path.join(dirPath, name)
+    const stat = await lstatIfExists(entryPath)
+    if (!stat) continue
+    if (stat.isSymbolicLink) await unlink(entryPath)
+    else if (stat.isDirectory) await unlinkNestedSymlinks(entryPath)
+  }
+}
+
 export async function removeAgentStorageSubdirectory(agentsDataRoot: string, targetPath: string): Promise<void> {
   const root = asAbsolutePath(path.resolve(agentsDataRoot))
   const target = asAbsolutePath(path.resolve(targetPath))
@@ -212,6 +230,7 @@ export async function removeAgentStorageSubdirectory(agentsDataRoot: string, tar
   if (!targetStat.isDirectory || targetStat.isSymbolicLink) {
     throw new Error(`Refusing to recursively remove unsafe agent storage path: ${target}`)
   }
+  await unlinkNestedSymlinks(target)
   await removeDir(target)
 }
 

@@ -2202,7 +2202,7 @@ describe('edit dialogs', () => {
       ...AGENT,
       knowledgeBaseIds: ['kb-1', 'kb-deleted'],
       mcps: ['mcp-1', 'browser'],
-      // Browser control is its own group, so disabling it does not change the tool count.
+      // Group switches like Browser control are counted alongside categorized built-in tools.
       disabledTools: ['Bash', 'mcp__browser']
     }
     render(<AgentEditDialog open resource={agent} onOpenChange={vi.fn()} initialTab="advanced" />)
@@ -2213,7 +2213,7 @@ describe('edit dialogs', () => {
       return { on, total }
     }
     const withKnowledge = toolCount()
-    expect(withKnowledge.on).toBe(withKnowledge.total - 1)
+    expect(withKnowledge.on).toBe(withKnowledge.total - 2)
     expect(screen.getByRole('button', { name: '技能: Enabled 1 / 3' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Knowledge: Linked 1 / 2' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'MCP servers: Enabled 1 / 2' })).toBeInTheDocument()

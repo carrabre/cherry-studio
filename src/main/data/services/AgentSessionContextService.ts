@@ -1789,6 +1789,20 @@ class AgentSessionContextService {
     return result
   }
 
+  /** Persist the digest of the latest fallback `<agent_instructions>` delivered to a native thread. */
+  setInjectedPromptHash(id: string, injectedPromptHash: string): AgentSessionContextRow | undefined {
+    return application.get('DbService').withWriteTx((tx) => {
+      const row = tx.select().from(contexts).where(eq(contexts.id, id)).get()
+      if (!row || row.runtimeMeta?.injectedPromptHash === injectedPromptHash) return row
+      return tx
+        .update(contexts)
+        .set({ runtimeMeta: { ...row.runtimeMeta, injectedPromptHash }, updatedAt: Date.now() })
+        .where(eq(contexts.id, id))
+        .returning()
+        .get()
+    })
+  }
+
   /** Commit a pending context (and deliver any pending handoff) once native input is admitted. */
   confirmNativeAdmission(contextId: string): ActivateContextResult | undefined {
     const result = application.get('DbService').withWriteTx((tx) => {

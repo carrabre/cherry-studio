@@ -45,8 +45,7 @@ import { isBrowserMcpServer } from '@shared/utils/mcp'
 
 import { AgentAvatarPicker } from '../components/AgentAvatarPicker'
 import { getPromptBlockTitleKey, AgentPromptField } from '../components/AgentPromptField'
-import { getAgentBuiltinTools } from '../components/builtinTools'
-import { BuiltinToolsField } from '../components/BuiltinToolsField'
+import { BuiltinToolsField, useAgentBuiltinToolsSummary } from '../components/BuiltinToolsField'
 import {
   EditDialogPageShell,
   EditIdentityHeader,
@@ -783,14 +782,14 @@ function AgentSettingsCards({
   const { channels } = useChannels({ agentId: agent.id })
   const { total: taskTotal = 0, activeTotal: activeTaskTotal = 0 } = useAgentTasks(agent.id)
 
-  const tools = getAgentBuiltinTools(agent.type, knowledgeBaseIds.length > 0).filter((tool) => tool.kind !== 'group')
+  const toolsSummary = useAgentBuiltinToolsSummary(agent.type, knowledgeBaseIds.length > 0, disabledTools)
   const availableSkills = skills.filter((skill) => skill.isGlobalEnabled)
   const servers = mcpServers.filter((server) => !isBrowserMcpServer(server))
   const rows: { page: EditSubPage; label: string; summary: string; hint?: string }[] = [
     {
       page: 'tools',
       label: t('library.config.agent.section.tools.tab.tools'),
-      summary: countSummary(t, 'enabled', tools.filter((tool) => !disabledTools.includes(tool.id)).length, tools.length)
+      summary: countSummary(t, 'enabled', toolsSummary.enabled, toolsSummary.total)
     },
     {
       page: 'skills',

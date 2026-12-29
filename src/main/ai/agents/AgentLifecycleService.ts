@@ -44,6 +44,7 @@ import {
   AGENT_WORKSPACE_ARCHIVE_QUEUE,
   ARCHIVE_SYSTEM_WORKSPACE_JOB_KEY_PREFIX
 } from './agentArchiveWorkspaceJobHandler'
+import { removeAgentDataDirectory } from './agentDataDirectory'
 import { enqueueScopedAutoGc, reclaimPurgedRuntimeSessions, sweepAgentOrphans } from './agentOrphanSweep'
 import { workspaceEnvironmentService } from './WorkspaceEnvironmentService'
 
@@ -773,6 +774,14 @@ export class AgentLifecycleService extends BaseService {
         if (permanent && purgedSessionIds.length > 0) {
           const deletedEnvIds = collectEnvironmentIds(envBySession, purgedSessionIds)
           if (deletedEnvIds.length > 0) void workspaceEnvironmentService.releaseUnreferenced(deletedEnvIds)
+        }
+        if (permanent && result.deleted) {
+          try {
+            const agentsDataRoot = application.getPath('feature.agents.data')
+            if (agentsDataRoot) await removeAgentDataDirectory(agentsDataRoot, agentId)
+          } catch (error) {
+            logger.warn('Failed to remove deleted agent data directory; orphan sweep will retry', { agentId, error })
+          }
         }
         return {
           deleted: result.deleted,

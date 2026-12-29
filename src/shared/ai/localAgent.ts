@@ -43,8 +43,16 @@ export function isCustomLocalAgent(agent: Pick<AgentEntity, 'type' | 'configurat
 }
 
 /** True for the built-in singleton entry representing a local CLI/runtime itself. */
-export function isBaseLocalAgent(agent: Pick<AgentEntity, 'type' | 'configuration'> | null | undefined): boolean {
-  return agent?.type === 'local' && !isCustomLocalAgent(agent)
+export function isBaseLocalAgent(
+  agent:
+    | { type?: AgentEntity['type']; configuration?: AgentEntity['configuration']; localRuntime?: unknown }
+    | null
+    | undefined
+): boolean {
+  return (
+    (agent?.type === 'local' || Boolean(agent?.localRuntime)) &&
+    !isCustomLocalAgent(agent as Pick<AgentEntity, 'type' | 'configuration'>)
+  )
 }
 
 export function getLocalAgentPresetByCliTool(tool: string): LocalAgentPreset | undefined {

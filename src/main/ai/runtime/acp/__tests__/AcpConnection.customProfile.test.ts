@@ -17,19 +17,47 @@ import { AcpConnection } from '../AcpConnection'
 
 const mocks = vi.hoisted(() => ({
   acquireCapability: vi.fn(),
-  acquireBrowser: vi.fn(async () => undefined)
+  acquireBrowser: vi.fn(async () => undefined),
+  persistedHashes: new Map<string, string>()
+}))
+
+vi.mock('@data/services/AgentSessionContextService', () => ({
+  agentSessionContextService: {
+    setInjectedPromptHash: vi.fn((id: string, hash: string) => {
+      mocks.persistedHashes.set(id, hash)
+      return { id, runtimeKind: 'local', localProviderId: 'local-backend', runtimeMeta: { injectedPromptHash: hash } }
+    })
+  }
 }))
 
 vi.mock('../../../agentSession/localContext', () => ({
-  localContext: () => ({ id: 'local-context', runtimeKind: 'local', localProviderId: 'local-backend' }),
+  localContext: (
+    _sessionId: string,
+    _agentId: string,
+    _anchorId: string,
+    target: { kind: string; context?: { id: string; runtimeMeta?: { injectedPromptHash?: string } } }
+  ) => {
+    const id = target.context?.id ?? 'local-context'
+    const hash = mocks.persistedHashes.get(id) ?? target.context?.runtimeMeta?.injectedPromptHash
+    return {
+      id,
+      runtimeKind: 'local',
+      localProviderId: 'local-backend',
+      ...(hash ? { runtimeMeta: { injectedPromptHash: hash } } : {})
+    }
+  },
   localBindingMatches: () => true,
   computeLocalAgentProfileSignature: () => '',
-  bindLocalContext: (id: string, nativeThreadId: string) => ({
-    id,
-    runtimeKind: 'local',
-    localProviderId: 'local-backend',
-    nativeThreadId
-  })
+  bindLocalContext: (id: string, nativeThreadId: string) => {
+    const hash = mocks.persistedHashes.get(id)
+    return {
+      id,
+      runtimeKind: 'local',
+      localProviderId: 'local-backend',
+      nativeThreadId,
+      ...(hash ? { runtimeMeta: { injectedPromptHash: hash } } : {})
+    }
+  }
 }))
 
 vi.mock('@application', async () => {
@@ -120,6 +148,7 @@ describe('AcpConnection custom local profile wire payloads', () => {
   afterEach(async () => {
     await Promise.all(connections.splice(0).map((connection) => connection.close()))
     MockApplicationUtils.resetServices()
+    mocks.persistedHashes.clear()
     vi.clearAllMocks()
     await rm(cwd, { recursive: true, force: true })
   })
@@ -237,19 +266,53 @@ describe('AcpConnection custom local profile wire payloads', () => {
     expect(JSON.stringify(freshPrompts[1]?.params?.prompt)).not.toContain('<agent_instructions>')
 
     const resumed = makeConnection('fallback', 's-resume')
+    resumed['target'] = {
+      ...resumed['target'],
+      kind: 'resume',
+      context: {
+        id: 'local-context',
+        runtimeKind: 'local',
+        localProviderId: 'local-backend',
+        nativeThreadId: 'acp-native-1',
+        runtimeMeta: { injectedPromptHash: mocks.persistedHashes.get('local-context') }
+      } as never
+    }
+    resumed['context'] = resumed['target'].context
     await resumed.start(cwd, 'acp-native-1', false, undefined, {
       systemPrompt: 'Fallback prompt.',
       allowSystemPromptFallback: true
     })
-    await resumed.send(userInput('m3', 'Resumed turn'))
+    await resumed.send(userInput('m3', 'Resumed unchanged'))
     await resumed.close()
+
+    const resumedUpdated = makeConnection('fallback', 's-resume-updated')
+    resumedUpdated['target'] = {
+      ...resumedUpdated['target'],
+      kind: 'resume',
+      context: {
+        id: 'local-context',
+        runtimeKind: 'local',
+        localProviderId: 'local-backend',
+        nativeThreadId: 'acp-native-1',
+        runtimeMeta: { injectedPromptHash: mocks.persistedHashes.get('local-context') }
+      } as never
+    }
+    resumedUpdated['context'] = resumedUpdated['target'].context
+    await resumedUpdated.start(cwd, 'acp-native-1', false, undefined, {
+      systemPrompt: 'Updated fallback prompt.',
+      allowSystemPromptFallback: true
+    })
+    await resumedUpdated.send(userInput('m4', 'Resumed updated'))
+    await resumedUpdated.close()
 
     const allFrames = await readWire()
     const loadSession = allFrames.find((frame) => frame.method === 'session/load')
     const allPrompts = allFrames.filter((frame) => frame.method === 'session/prompt')
     expect(loadSession).toBeDefined()
-    expect(allPrompts).toHaveLength(3)
+    expect(allPrompts).toHaveLength(4)
     expect(JSON.stringify(allPrompts[2]?.params?.prompt)).not.toContain('<agent_instructions>')
+    expect(JSON.stringify(allPrompts[3]?.params?.prompt)).toContain('update=\\"supersedes-prior\\"')
+    expect(JSON.stringify(allPrompts[3]?.params?.prompt)).toContain('Updated fallback prompt.')
   })
 
   it('delivers localSkillMount env overrides to the ACP child process without mutating connection.localRuntime.env', async () => {

@@ -66,7 +66,7 @@ export abstract class LocalConnection implements AgentRuntimeConnection {
   protected readonly abort = new AbortController()
   protected turnAbort = new AbortController()
   private unattendedDenial?: string
-  private context?: AgentSessionContextRow
+  protected context?: AgentSessionContextRow
   private turnHasProductInput = false
   private nativeThreadId?: string
   private activeSource?: LocalSource

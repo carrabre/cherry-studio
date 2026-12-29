@@ -137,6 +137,8 @@ export async function prepareLocalAgentSkillMount({
   baseEnv,
   skills,
   agentsDataRoot,
+  cwd,
+  headless,
   homeDir = os.homedir(),
   platform = process.platform
 }: {
@@ -145,6 +147,8 @@ export async function prepareLocalAgentSkillMount({
   baseEnv: Readonly<Record<string, string | undefined>>
   skills: readonly AttachedLocalSkillDescriptor[]
   agentsDataRoot?: string
+  cwd?: string
+  headless?: boolean
   homeDir?: string
   platform?: NodeJS.Platform
 }): Promise<LocalAgentSkillMountResult> {
@@ -159,6 +163,30 @@ export async function prepareLocalAgentSkillMount({
       const pluginPath = path.join(dataRoot, agentId, 'local-skill-plugin')
       const manifestDir = path.join(pluginPath, '.claude-plugin')
       const skillsDir = path.join(pluginPath, 'skills')
+      let pluginSkills = skills
+      if (!headless) {
+        const nativeDirs = [
+          path.join(baseEnv.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDir, '.claude'), 'skills'),
+          path.join(homeDir, '.agents', 'skills'),
+          ...(cwd ? [path.join(cwd, '.claude', 'skills'), path.join(cwd, '.agents', 'skills')] : [])
+        ]
+        const filtered: AttachedLocalSkillDescriptor[] = []
+        for (const skill of skills) {
+          let existsNatively = false
+          for (const nativeDir of nativeDirs) {
+            if (await findSkillMdPath(path.join(nativeDir, skill.folderName))) {
+              existsNatively = true
+              break
+            }
+          }
+          if (!existsNatively) filtered.push(skill)
+        }
+        pluginSkills = filtered
+      }
+      if (pluginSkills.length === 0) {
+        await pruneManagedEntries(skillsDir, new Set())
+        return { mode: 'none' }
+      }
       await fs.mkdir(manifestDir, { recursive: true })
       await fs.mkdir(skillsDir, { recursive: true })
       await fs.writeFile(
@@ -167,7 +195,7 @@ export async function prepareLocalAgentSkillMount({
         'utf8'
       )
       const keep = new Set<string>()
-      for (const skill of skills) {
+      for (const skill of pluginSkills) {
         keep.add(skill.folderName)
         await ensureSymlink(skill.directory, path.join(skillsDir, skill.folderName), true)
       }

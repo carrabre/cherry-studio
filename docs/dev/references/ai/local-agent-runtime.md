@@ -197,12 +197,17 @@ while retaining CLI installations and per-Agent skill choices.
   `disabledTools` (excluding computer use), knowledge bases, skills, MCP servers, channels, and
   scheduled tasks. `LocalAgentMcpBridgeService` (`issueServerLease`) bridges enabled Cherry domain
   MCP servers (omitting `gen_ui` on headless runs), user-attached `agent.mcps`, and a
-  `realpath`-contained `cherry_skills` server; Claude mounts Cherry skills via local SDK plugins,
+  `realpath`-contained `cherry_skills` server; Claude mounts Cherry skills via local SDK plugins
+  (skipping skills already discoverable natively in `~/.claude/skills`, `~/.agents/skills`, or the
+  workspace when interactive),
   OpenCode and Kilo inject mounted skill paths through `OPENCODE_CONFIG_CONTENT` /
   `KILO_CONFIG_CONTENT`, and Codex, Copilot, Kimi, Qwen, Pi ACP, Oh My Pi, Hermes, CodeBuddy,
   Mistral Vibe, ZCode, and Grok Build use per-Agent `home-overlay` directories (preserving
   CLI-created non-symlink state across launches). Remaining presets fall back to the
-  `cherry_skills` loopback MCP bridge.
+  `cherry_skills` loopback MCP bridge, and ACP peers lacking native `systemPrompt` track
+  `runtimeMeta.injectedPromptHash` so resumed sessions re-inject an updated
+  `<agent_instructions update="supersedes-prior">` block whenever resolved instructions change.
+  Permanent deletion unlinks nested overlay symlinks before removing `Data/Agents/<agentId>`.
 - Native CLI login uses the shared stdio process capability. The desktop forwards
   device codes and login URLs. Each harness declares its account status command
   and output format.

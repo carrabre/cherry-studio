@@ -82,6 +82,86 @@ describe('prepareLocalAgentSkillMount', () => {
     )
   })
 
+  it('skips Claude plugin skills already discoverable natively when interactive, and stages all when headless', async () => {
+    const nativeClaudeSkill = path.join(homeDir, '.claude', 'skills', 'react-review')
+    const nativeAgentsSkill = path.join(homeDir, '.agents', 'skills', 'shared-skill')
+    await fs.mkdir(nativeClaudeSkill, { recursive: true })
+    await fs.mkdir(nativeAgentsSkill, { recursive: true })
+    await fs.writeFile(path.join(nativeClaudeSkill, 'SKILL.md'), '# Native React', 'utf8')
+    await fs.writeFile(path.join(nativeAgentsSkill, 'SKILL.md'), '# Native Shared', 'utf8')
+
+    const skills = [
+      {
+        id: 's1',
+        name: 'React Review',
+        folderName: 'react-review',
+        description: 'Review React code',
+        directory: cherrySkillDir
+      },
+      {
+        id: 's2',
+        name: 'Shared Skill',
+        folderName: 'shared-skill',
+        description: 'Already in ~/.agents/skills',
+        directory: overrideSkillDir
+      }
+    ]
+
+    const interactiveAllNative = await prepareLocalAgentSkillMount({
+      agentId: 'agent-claude-dedupe',
+      presetId: 'claude',
+      baseEnv: {},
+      skills,
+      agentsDataRoot,
+      homeDir,
+      headless: false
+    })
+    expect(interactiveAllNative).toEqual({ mode: 'none' })
+
+    const cherryOnlyDir = path.join(root, 'cherry-skills', 'cherry-only')
+    await fs.mkdir(cherryOnlyDir, { recursive: true })
+    await fs.writeFile(path.join(cherryOnlyDir, 'SKILL.md'), '# Cherry Only', 'utf8')
+    const partial = await prepareLocalAgentSkillMount({
+      agentId: 'agent-claude-dedupe',
+      presetId: 'claude',
+      baseEnv: {},
+      skills: [
+        ...skills,
+        {
+          id: 's3',
+          name: 'Cherry Only',
+          folderName: 'cherry-only',
+          description: 'Only in Cherry',
+          directory: cherryOnlyDir
+        }
+      ],
+      agentsDataRoot,
+      homeDir,
+      headless: false
+    })
+    expect(partial.mode).toBe('claude-plugin')
+    if (partial.mode === 'claude-plugin') {
+      expect(await fs.readdir(path.join(partial.pluginPath, 'skills'))).toEqual(['cherry-only'])
+    }
+
+    const headless = await prepareLocalAgentSkillMount({
+      agentId: 'agent-claude-dedupe',
+      presetId: 'claude',
+      baseEnv: {},
+      skills,
+      agentsDataRoot,
+      homeDir,
+      headless: true
+    })
+    expect(headless.mode).toBe('claude-plugin')
+    if (headless.mode === 'claude-plugin') {
+      expect((await fs.readdir(path.join(headless.pluginPath, 'skills'))).sort()).toEqual([
+        'react-review',
+        'shared-skill'
+      ])
+    }
+  })
+
   it('builds a CODEX_HOME overlay merging native and Cherry skills with Cherry override precedence', async () => {
     const realCodexHome = path.join(homeDir, '.codex')
     const nativeSharedSkill = path.join(realCodexHome, 'skills', 'shared-skill')

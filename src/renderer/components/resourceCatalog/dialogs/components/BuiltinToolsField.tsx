@@ -35,6 +35,33 @@ function toolIcon(id: string, category?: ClaudeToolCategory) {
   return <Icon size={14} strokeWidth={1.6} className="text-muted-foreground" />
 }
 
+/** Summary counts matching BuiltinToolsField's visible rows (including group switches) and global prefs. */
+export function useAgentBuiltinToolsSummary(
+  agentType: AgentType,
+  hasKnowledgeScope: boolean,
+  disabledTools: readonly string[]
+): { enabled: number; total: number } {
+  const [browserEnabled] = usePreference('app.browser.agent_control.enabled')
+  const [computerUseEnabled] = usePreference('app.computer_use.agent_control.enabled')
+  const [genUiEnabled] = usePreference('chat.gen_ui.enabled')
+  return useMemo(() => {
+    const preferenceAvailable: Record<BuiltinPluginToolPreference, boolean> = {
+      'app.browser.agent_control.enabled': browserEnabled !== false,
+      'app.computer_use.agent_control.enabled': computerUseEnabled !== false,
+      'chat.gen_ui.enabled': genUiEnabled !== false
+    }
+    const disabled = new Set(disabledTools)
+    const tools = getAgentBuiltinTools(agentType, hasKnowledgeScope)
+    const enabled = tools.filter(
+      (tool) =>
+        (tool.preference ? preferenceAvailable[tool.preference] : true) &&
+        !disabled.has(tool.id) &&
+        !isAgentMcpToolDisabled(tool.id, disabled)
+    ).length
+    return { enabled, total: tools.length }
+  }, [agentType, hasKnowledgeScope, disabledTools, browserEnabled, computerUseEnabled, genUiEnabled])
+}
+
 /**
  * Built-in tools of an Agent, edited as the opt-out `disabledTools` set (empty = all on):
  * grouped plugin tools first, then runtime-native and built-in plugin tools by category.

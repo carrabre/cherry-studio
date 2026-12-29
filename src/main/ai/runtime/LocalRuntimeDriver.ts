@@ -236,6 +236,7 @@ export class LocalRuntimeDriver implements AgentSessionRuntimeDriver {
       ? await replacePromptVariables(agent.instructions, promptModelName)
       : undefined
     let instructions = resolvedInstructions?.trim() ? resolvedInstructions : undefined
+    const workdir = getSessionWorkingDirectory(session)
     const attachedSkills = agent?.type === 'local' ? await resolveCustomLocalAgentSkills(agent.id) : []
     const shellEnv = agent?.type === 'local' && attachedSkills.length > 0 ? await getRawShellEnv() : {}
     const localSkillMount =
@@ -244,7 +245,9 @@ export class LocalRuntimeDriver implements AgentSessionRuntimeDriver {
             agentId: agent.id,
             presetId: config.presetId,
             baseEnv: mergeEnvironment(shellEnv, getLocalAgentPreset(config.presetId)?.env, config.env),
-            skills: attachedSkills
+            skills: attachedSkills,
+            cwd: workdir,
+            headless: input.headless
           })
         : undefined
     const memorySection = agent ? await buildLocalMemorySection(agent) : undefined

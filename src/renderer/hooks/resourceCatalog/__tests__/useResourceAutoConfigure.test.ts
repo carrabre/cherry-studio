@@ -12,9 +12,16 @@ vi.mock('@renderer/hooks/useSkills', () => ({
   useInstalledSkills: () => ({
     loading: false,
     skills: [
-      { id: 'skill-review', name: 'Review', source: 'marketplace', isGlobalEnabled: true },
-      { id: 'skill-builtin', name: 'Builtin', source: 'builtin', isGlobalEnabled: true },
-      { id: 'skill-off', name: 'Off', source: 'marketplace', isGlobalEnabled: false }
+      { id: 'skill-review', name: 'Review', folderName: 'review', source: 'marketplace', isGlobalEnabled: true },
+      {
+        id: 'skill-computer',
+        name: 'Computer',
+        folderName: 'cherry-computer',
+        source: 'marketplace',
+        isGlobalEnabled: true
+      },
+      { id: 'skill-builtin', name: 'Builtin', folderName: 'builtin', source: 'builtin', isGlobalEnabled: true },
+      { id: 'skill-off', name: 'Off', folderName: 'off', source: 'marketplace', isGlobalEnabled: false }
     ]
   })
 }))
@@ -118,5 +125,32 @@ describe('useResourceAutoConfigure', () => {
     const { result } = renderHook(() => useResourceAutoConfigure('agent'))
 
     await expect(result.current.installFeaturedMcpServers(['preset:@cherry/fetch'])).rejects.toThrow('npm offline')
+  })
+
+  it('omits uninstalled featured MCP presets and cherry-computer when auto-configuring a local Agent', async () => {
+    fetchGenerate.mockResolvedValue(
+      JSON.stringify({
+        name: 'Local Reviewer',
+        prompt: 'Review diffs.',
+        skillIds: ['skill-review', 'skill-computer'],
+        mcpServerIds: ['mcp-github', 'preset:@cherry/fetch']
+      })
+    )
+    const { result } = renderHook(() => useResourceAutoConfigure('agent'))
+
+    const draft = await result.current.generate({
+      agentType: 'local',
+      purpose: 'Review diffs locally',
+      name: 'Local Reviewer',
+      signal: new AbortController().signal
+    })
+
+    const offered = fetchGenerate.mock.calls.at(-1)![0].content
+    expect(offered).toContain('Runtime: local coding CLI')
+    expect(offered).toContain('mcp-github')
+    expect(offered).not.toContain('preset:@cherry/fetch')
+    expect(offered).not.toContain('skill-computer')
+    expect(draft?.skillIds).toEqual(['skill-review'])
+    expect(draft?.mcpServerIds).toEqual(['mcp-github'])
   })
 })

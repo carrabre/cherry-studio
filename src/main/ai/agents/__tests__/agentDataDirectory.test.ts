@@ -51,6 +51,28 @@ describe('agentDataDirectory', () => {
     expect(lstatSync(path.join(agentPath, 'USER.md')).isFile()).toBe(true)
   })
 
+  it('unlinks nested overlay symlinks without deleting target files outside the agent directory', async () => {
+    const outsideHome = path.join(agentsDataRoot, 'outside-cli-home')
+    const target = path.join(agentsDataRoot, AGENT_ID)
+    const overlay = path.join(target, 'home-overlay-codex_home')
+    await mkdir(path.join(outsideHome, 'skills'), { recursive: true })
+    await writeFile(path.join(outsideHome, 'auth.json'), '{"keep":true}', 'utf-8')
+    await writeFile(path.join(outsideHome, 'skills', 'SKILL.md'), '# keep me', 'utf-8')
+    await mkdir(overlay, { recursive: true })
+    await symlink(
+      path.join(outsideHome, 'skills'),
+      path.join(overlay, 'skills'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    await symlink(path.join(outsideHome, 'auth.json'), path.join(overlay, 'auth.json'), 'file')
+
+    await removeAgentStorageSubdirectory(agentsDataRoot, target)
+
+    expect(existsSync(target)).toBe(false)
+    expect(await readFile(path.join(outsideHome, 'auth.json'), 'utf-8')).toBe('{"keep":true}')
+    expect(await readFile(path.join(outsideHome, 'skills', 'SKILL.md'), 'utf-8')).toBe('# keep me')
+  })
+
   it('removes only the requested managed storage subtree', async () => {
     const systemRoot = path.join(agentsDataRoot, 'system')
     const target = path.join(systemRoot, '2026-09-16', 'session-target')

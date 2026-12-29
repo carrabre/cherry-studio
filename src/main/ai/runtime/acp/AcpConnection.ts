@@ -1,6 +1,6 @@
 import { isUtf8 } from 'node:buffer'
 import type { ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -66,6 +66,7 @@ import {
   type CanonicalToolCall,
   type ToolApprovalOption
 } from '@cherrystudio/agent-runtime/tools'
+import { agentSessionContextService } from '@data/services/AgentSessionContextService'
 import { loggerService } from '@logger'
 import { t } from '@main/i18n'
 import { projectBuiltinToolCall } from '@main/utils/builtinToolAdapter'
@@ -339,7 +340,8 @@ export class AcpConnection extends LocalConnection {
   private authorizedGatewayModel?: string
   private browserLease?: LocalAgentBrowserLease
   private capabilityLeases?: LocalAgentCapabilityLeases
-  private pendingFallbackSystemPrompt?: string
+  private pendingFallbackSystemPrompt?: { text: string; hash: string; supersedesPrior: boolean }
+  private pendingPromptHashToPersist?: string
   private attachedSkills?: readonly AttachedLocalSkillDescriptor[]
   private useSkillBridge = false
   private readonly process = new AcpProcess()
@@ -869,12 +871,18 @@ export class AcpConnection extends LocalConnection {
     const supportsNativeSystemPrompt = Boolean(response.agentCapabilities?.sessionCapabilities?.systemPrompt)
     const useFallbackSystemPrompt = !supportsNativeSystemPrompt && Boolean(options?.allowSystemPromptFallback)
     const systemPrompt = useFallbackSystemPrompt ? undefined : rawSystemPrompt
-    if (useFallbackSystemPrompt && !resume && rawSystemPrompt) {
+    if (useFallbackSystemPrompt && rawSystemPrompt) {
       const text = rawSystemPrompt.content
         .map((block) => block.text)
         .join('\n\n')
         .trim()
-      if (text) this.pendingFallbackSystemPrompt = text
+      if (text) {
+        const hash = createHash('sha256').update(text).digest('base64url')
+        const previousHash = resume ? this.context?.runtimeMeta?.injectedPromptHash : undefined
+        if (!resume || previousHash !== hash) {
+          this.pendingFallbackSystemPrompt = { text, hash, supersedesPrior: Boolean(resume) }
+        }
+      }
     }
     const sessionConfig = {
       cwd,
@@ -2943,12 +2951,13 @@ export class AcpConnection extends LocalConnection {
   async send(input: AgentRuntimeUserInput) {
     const prompt = await this.userPrompt(input)
     if (this.pendingFallbackSystemPrompt) {
-      const instructions = this.pendingFallbackSystemPrompt
+      const pending = this.pendingFallbackSystemPrompt
       this.pendingFallbackSystemPrompt = undefined
-      prompt.unshift({
-        type: 'text',
-        text: `<agent_instructions>\n${instructions}\n</agent_instructions>\n\n`
-      })
+      this.pendingPromptHashToPersist = pending.hash
+      const text = pending.supersedesPrior
+        ? `<agent_instructions update="supersedes-prior">\nThe Agent's system instructions have been updated. Follow these updated instructions from this turn onward, superseding any earlier <agent_instructions> or response patterns from previous turns:\n\n${pending.text}\n</agent_instructions>\n\n`
+        : `<agent_instructions>\n${pending.text}\n</agent_instructions>\n\n`
+      prompt.unshift({ type: 'text', text })
     }
     await this.runPrompt({ inputId: runtimeId(input.message.id), content: prompt }, input)
   }
@@ -2985,6 +2994,17 @@ export class AcpConnection extends LocalConnection {
     await this.configChange?.catch(() => {})
     while (this.configChange) await this.configChange.catch(() => {})
     this.begin(input)
+    if (this.pendingPromptHashToPersist) {
+      const hash = this.pendingPromptHashToPersist
+      this.pendingPromptHashToPersist = undefined
+      if (this.context) {
+        try {
+          this.context = agentSessionContextService.setInjectedPromptHash(this.context.id, hash) ?? this.context
+        } catch (error) {
+          logger.warn('Failed to persist injected ACP prompt hash', { sessionId: this.sessionId, error })
+        }
+      }
+    }
     this.resetPlans()
     try {
       if (!this.session) throw new Error('ACP session is not connected')

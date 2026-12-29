@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { SkillCatalogPicker } from '@renderer/components/resourceCatalog/dialogs/skill'
 import { useInstalledSkills, useReconcileSkillsOnOpen } from '@renderer/hooks/useSkills'
+import { filterWizardSkillsForAgent } from '@renderer/utils/resourceCatalog'
 
 import type { ResourceCreateWizardFormValues } from '../types'
 
@@ -24,9 +25,13 @@ type CapabilityStepProps = {
  */
 export function CapabilityStep({ form, portalContainer }: CapabilityStepProps) {
   const { t } = useTranslation()
-  const [skillIds, agentType] = useWatch({ control: form.control, name: ['skillIds', 'agentType'] })
+  const [skillIds, agentType, disabledTools] = useWatch({
+    control: form.control,
+    name: ['skillIds', 'agentType', 'disabledTools']
+  })
   useReconcileSkillsOnOpen(true)
   const { skills, loading } = useInstalledSkills()
+  const visibleSkills = filterWizardSkillsForAgent(skills, agentType, disabledTools)
 
   return (
     <div className="flex flex-col gap-3">
@@ -37,7 +42,7 @@ export function CapabilityStep({ form, portalContainer }: CapabilityStepProps) {
       ) : null}
       <SkillCatalogPicker
         mode="create"
-        skills={skills}
+        skills={visibleSkills}
         loading={loading}
         selectedIds={skillIds}
         onSelectedIdsChange={(ids) => form.setValue('skillIds', ids, { shouldDirty: true })}
