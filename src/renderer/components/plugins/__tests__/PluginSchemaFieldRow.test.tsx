@@ -23,7 +23,7 @@ vi.mock('@renderer/ipc', () => ({
 }))
 
 vi.mock('@renderer/services/plugins/uiPluginRegistry', () => ({
-  clearPluginUiPersistCache: clearPersistMock,
+  clearPluginUiCaches: clearPersistMock,
   usePluginNamespaceTranslation: () => ({ t: (key: string) => key })
 }))
 
@@ -73,7 +73,15 @@ describe('PluginSchemaSettingsSection', () => {
     const input = await screen.findByDisplayValue('old/')
     ipcHandlers.get('plugin.storage_cleared')?.({ pluginId: 'builtin.vcs', scope: 'data', generation: 2 })
 
-    await waitFor(() => expect(clearPersistMock).toHaveBeenCalledWith('builtin.vcs', 'data'))
+    await waitFor(() =>
+      expect(clearPersistMock).toHaveBeenCalledWith(
+        'builtin.vcs',
+        'data',
+        undefined,
+        undefined,
+        expect.objectContaining({ broadcast: false })
+      )
+    )
     expect(onStorageCleared).toHaveBeenCalledOnce()
     await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2))
 

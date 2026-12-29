@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { isValidPluginSettingKey } from '@cherrystudio/plugin-sdk'
 import type { SettingsFieldSchema } from '@cherrystudio/plugin-sdk/ui'
 import { ipcApi, useIpcOn } from '@renderer/ipc'
-import { clearPluginUiPersistCache } from '@renderer/services/plugins/uiPluginRegistry'
+import { clearPluginUiCaches, type UiPluginRegistry } from '@renderer/services/plugins/uiPluginRegistry'
 import { toast } from '@renderer/services/toast'
 import type { OutputFor } from '@shared/ipc/types'
 
@@ -33,6 +33,7 @@ export function groupSchemaFields(
 }
 
 export interface UsePluginSchemaSettingsOptions {
+  readonly registry?: UiPluginRegistry
   readonly pluginId: string
   readonly schema?: readonly SettingsFieldSchema[]
   readonly defaultSectionKey?: string
@@ -61,6 +62,7 @@ function createLocalEditTracker(): LocalEditTracker {
 
 export function usePluginSchemaSettings({
   pluginId,
+  registry,
   schema,
   defaultSectionKey = '',
   disabled = false,
@@ -129,7 +131,13 @@ export function usePluginSchemaSettings({
   useIpcOn('plugin.storage_cleared', (event) => {
     if (event.pluginId !== pluginId || event.scope !== 'data') return
     if (currentSettings.current && event.generation <= currentSettings.current.generation) return
-    clearPluginUiPersistCache(pluginId, 'data')
+    clearPluginUiCaches(pluginId, 'data', registry, event.cacheEpoch, {
+      broadcast: false,
+      clearToken:
+        event.bootId !== undefined || event.cacheEpoch !== undefined
+          ? { bootId: event.bootId, cacheEpoch: event.cacheEpoch }
+          : undefined
+    })
     updateSettings({ generation: event.generation, values: {} })
     markSettingsReady()
     onStorageCleared?.()

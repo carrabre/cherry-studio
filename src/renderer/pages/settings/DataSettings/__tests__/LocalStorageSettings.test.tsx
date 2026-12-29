@@ -80,7 +80,7 @@ vi.mock('@renderer/hooks/useTheme', () => ({
 }))
 
 vi.mock('@renderer/services/plugins/uiPluginRegistry', () => ({
-  clearPluginUiPersistCache: clearPersistMock,
+  clearPluginUiCaches: clearPersistMock,
   uiPluginRegistry: {
     getExtensions: getExtensionsMock
   },
